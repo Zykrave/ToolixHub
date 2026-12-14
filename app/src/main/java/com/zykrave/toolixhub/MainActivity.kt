@@ -34,6 +34,7 @@ import com.zykrave.toolixhub.ui.screens.tools.finance.InterestCalculatorScreen
 import com.zykrave.toolixhub.ui.screens.tools.finance.LoanEmiScreen
 import com.zykrave.toolixhub.ui.screens.tools.finance.SavingsGoalScreen
 import com.zykrave.toolixhub.ui.screens.tools.finance.VatTaxScreen
+import com.zykrave.toolixhub.ui.screens.tools.image.ExifRemoverScreen
 import com.zykrave.toolixhub.ui.screens.tools.image.ImageBase64Screen
 import com.zykrave.toolixhub.ui.screens.tools.image.ImageCompressorScreen
 import com.zykrave.toolixhub.ui.screens.tools.image.ImageCropperScreen
@@ -307,6 +308,13 @@ fun ToolixApp(
                 onBack = { navController.popBackStack() },
                 isFavorite = favorites.contains("image_base64"),
                 onToggleFavorite = { toggleFav("image_base64") }
+            )
+        }
+        composable("tool_image_exif_remover") {
+            ExifRemoverScreen(
+                onBack = { navController.popBackStack() },
+                isFavorite = favorites.contains("image_exif_remover"),
+                onToggleFavorite = { toggleFav("image_exif_remover") }
             )
         }
 

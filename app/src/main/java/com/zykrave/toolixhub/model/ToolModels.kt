@@ -27,6 +27,7 @@ import androidx.compose.material.icons.filled.Percent
 import androidx.compose.material.icons.filled.Person
 import androidx.compose.material.icons.filled.PieChart
 import androidx.compose.material.icons.filled.Pin
+import androidx.compose.material.icons.filled.PrivacyTip
 import androidx.compose.material.icons.filled.QrCode
 import androidx.compose.material.icons.filled.QrCodeScanner
 import androidx.compose.material.icons.filled.Receipt
@@ -241,6 +242,14 @@ object ToolsRegistry {
             category = ToolCategory.IMAGE,
             icon = Icons.Default.Transform,
             route = "tool_image_base64"
+        ),
+        ToolItem(
+            id = "image_exif_remover",
+            title = "EXIF Remover",
+            description = "View and remove hidden photo data",
+            category = ToolCategory.IMAGE,
+            icon = Icons.Default.PrivacyTip,
+            route = "tool_image_exif_remover"
         ),
 
         // 4. Random & Generator Tools
