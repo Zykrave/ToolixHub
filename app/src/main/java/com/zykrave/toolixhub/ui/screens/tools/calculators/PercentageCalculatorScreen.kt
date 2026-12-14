@@ -37,6 +37,14 @@ fun PercentageCalculatorScreen(
 ) {
     var selectedTab by remember { mutableIntStateOf(0) }
     val tabs = listOf("% of Value", "Ratio / Share", "Change %")
+    val scrollStates = List(tabs.size) { rememberScrollState() }
+
+    var percentInput by remember { mutableStateOf("15") }
+    var valueInput by remember { mutableStateOf("250") }
+    var partInput by remember { mutableStateOf("35") }
+    var totalInput by remember { mutableStateOf("140") }
+    var initialInput by remember { mutableStateOf("80") }
+    var finalInput by remember { mutableStateOf("120") }
 
     ToolixToolScaffold(
         title = "Percentage Calculator",
@@ -48,7 +56,6 @@ fun PercentageCalculatorScreen(
             modifier = Modifier
                 .fillMaxSize()
                 .padding(padding)
-                .verticalScroll(rememberScrollState())
         ) {
             ToolixTabRow(
                 tabs = tabs,
@@ -57,11 +64,32 @@ fun PercentageCalculatorScreen(
                 modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp)
             )
 
-            Column(modifier = Modifier.padding(16.dp)) {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .weight(1f)
+                    .verticalScroll(scrollStates[selectedTab])
+                    .padding(16.dp)
+            ) {
                 when (selectedTab) {
-                    0 -> ModePercentOf()
-                    1 -> ModeRatio()
-                    2 -> ModeChange()
+                    0 -> ModePercentOf(
+                        percentInput = percentInput,
+                        onPercentChange = { percentInput = it },
+                        valueInput = valueInput,
+                        onValueChange = { valueInput = it }
+                    )
+                    1 -> ModeRatio(
+                        partInput = partInput,
+                        onPartChange = { partInput = it },
+                        totalInput = totalInput,
+                        onTotalChange = { totalInput = it }
+                    )
+                    2 -> ModeChange(
+                        initialInput = initialInput,
+                        onInitialChange = { initialInput = it },
+                        finalInput = finalInput,
+                        onFinalChange = { finalInput = it }
+                    )
                 }
             }
         }
@@ -69,10 +97,12 @@ fun PercentageCalculatorScreen(
 }
 
 @Composable
-private fun ModePercentOf() {
-    var percentInput by remember { mutableStateOf("15") }
-    var valueInput by remember { mutableStateOf("250") }
-
+private fun ModePercentOf(
+    percentInput: String,
+    onPercentChange: (String) -> Unit,
+    valueInput: String,
+    onValueChange: (String) -> Unit
+) {
     val percent = percentInput.toDoubleOrNull() ?: 0.0
     val value = valueInput.toDoubleOrNull() ?: 0.0
     val result = (percent / 100.0) * value
@@ -84,14 +114,14 @@ private fun ModePercentOf() {
                 Text("What is X% of Y?", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
                 OutlinedTextField(
                     value = percentInput,
-                    onValueChange = { percentInput = it },
+                    onValueChange = onPercentChange,
                     label = { Text("Percentage (%)") },
                     keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
                     modifier = Modifier.fillMaxWidth().testTag("percent_input_x")
                 )
                 OutlinedTextField(
                     value = valueInput,
-                    onValueChange = { valueInput = it },
+                    onValueChange = onValueChange,
                     label = { Text("Total Value (Y)") },
                     keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
                     modifier = Modifier.fillMaxWidth().testTag("percent_input_y")
@@ -108,10 +138,12 @@ private fun ModePercentOf() {
 }
 
 @Composable
-private fun ModeRatio() {
-    var partInput by remember { mutableStateOf("35") }
-    var totalInput by remember { mutableStateOf("140") }
-
+private fun ModeRatio(
+    partInput: String,
+    onPartChange: (String) -> Unit,
+    totalInput: String,
+    onTotalChange: (String) -> Unit
+) {
     val part = partInput.toDoubleOrNull() ?: 0.0
     val total = totalInput.toDoubleOrNull() ?: 1.0
     val percentage = if (total != 0.0) (part / total) * 100.0 else 0.0
@@ -123,14 +155,14 @@ private fun ModeRatio() {
                 Text("X is what percentage of Y?", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
                 OutlinedTextField(
                     value = partInput,
-                    onValueChange = { partInput = it },
+                    onValueChange = onPartChange,
                     label = { Text("Part (X)") },
                     keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
                     modifier = Modifier.fillMaxWidth()
                 )
                 OutlinedTextField(
                     value = totalInput,
-                    onValueChange = { totalInput = it },
+                    onValueChange = onTotalChange,
                     label = { Text("Total (Y)") },
                     keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
                     modifier = Modifier.fillMaxWidth()
@@ -147,10 +179,12 @@ private fun ModeRatio() {
 }
 
 @Composable
-private fun ModeChange() {
-    var initialInput by remember { mutableStateOf("80") }
-    var finalInput by remember { mutableStateOf("120") }
-
+private fun ModeChange(
+    initialInput: String,
+    onInitialChange: (String) -> Unit,
+    finalInput: String,
+    onFinalChange: (String) -> Unit
+) {
     val initial = initialInput.toDoubleOrNull() ?: 0.0
     val finalVal = finalInput.toDoubleOrNull() ?: 0.0
     val diff = finalVal - initial
@@ -163,14 +197,14 @@ private fun ModeChange() {
                 Text("Percentage Increase / Decrease", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
                 OutlinedTextField(
                     value = initialInput,
-                    onValueChange = { initialInput = it },
+                    onValueChange = onInitialChange,
                     label = { Text("Initial Value") },
                     keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
                     modifier = Modifier.fillMaxWidth()
                 )
                 OutlinedTextField(
                     value = finalInput,
-                    onValueChange = { finalInput = it },
+                    onValueChange = onFinalChange,
                     label = { Text("Final Value") },
                     keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
                     modifier = Modifier.fillMaxWidth()

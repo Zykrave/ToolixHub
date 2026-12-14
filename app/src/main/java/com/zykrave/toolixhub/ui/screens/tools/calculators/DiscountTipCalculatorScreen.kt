@@ -41,6 +41,15 @@ fun DiscountTipCalculatorScreen(
 ) {
     var selectedTab by remember { mutableIntStateOf(0) }
     val tabs = listOf("Discount", "Tip & Split")
+    val scrollStates = List(tabs.size) { rememberScrollState() }
+
+    var priceInput by remember { mutableStateOf("120") }
+    var discountInput by remember { mutableStateOf("25") }
+    var taxInput by remember { mutableStateOf("8.5") }
+
+    var billInput by remember { mutableStateOf("85.00") }
+    var tipPercent by remember { mutableIntStateOf(18) }
+    var peopleCount by remember { mutableIntStateOf(3) }
 
     ToolixToolScaffold(
         title = "Discount & Tip Calculator",
@@ -52,7 +61,6 @@ fun DiscountTipCalculatorScreen(
             modifier = Modifier
                 .fillMaxSize()
                 .padding(padding)
-                .verticalScroll(rememberScrollState())
         ) {
             ToolixTabRow(
                 tabs = tabs,
@@ -62,11 +70,31 @@ fun DiscountTipCalculatorScreen(
                 scrollable = false
             )
 
-            Column(modifier = Modifier.padding(16.dp)) {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .weight(1f)
+                    .verticalScroll(scrollStates[selectedTab])
+                    .padding(16.dp)
+            ) {
                 if (selectedTab == 0) {
-                    DiscountView()
+                    DiscountView(
+                        priceInput = priceInput,
+                        onPriceChange = { priceInput = it },
+                        discountInput = discountInput,
+                        onDiscountChange = { discountInput = it },
+                        taxInput = taxInput,
+                        onTaxChange = { taxInput = it }
+                    )
                 } else {
-                    TipSplitView()
+                    TipSplitView(
+                        billInput = billInput,
+                        onBillChange = { billInput = it },
+                        tipPercent = tipPercent,
+                        onTipPercentChange = { tipPercent = it },
+                        peopleCount = peopleCount,
+                        onPeopleCountChange = { peopleCount = it }
+                    )
                 }
             }
         }
@@ -74,11 +102,14 @@ fun DiscountTipCalculatorScreen(
 }
 
 @Composable
-private fun DiscountView() {
-    var priceInput by remember { mutableStateOf("120") }
-    var discountInput by remember { mutableStateOf("25") }
-    var taxInput by remember { mutableStateOf("8.5") }
-
+private fun DiscountView(
+    priceInput: String,
+    onPriceChange: (String) -> Unit,
+    discountInput: String,
+    onDiscountChange: (String) -> Unit,
+    taxInput: String,
+    onTaxChange: (String) -> Unit
+) {
     val originalPrice = priceInput.toDoubleOrNull() ?: 0.0
     val discountPercent = discountInput.toDoubleOrNull() ?: 0.0
     val taxPercent = taxInput.toDoubleOrNull() ?: 0.0
@@ -96,21 +127,21 @@ private fun DiscountView() {
                 Text("Sale & Discount Calculation", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
                 OutlinedTextField(
                     value = priceInput,
-                    onValueChange = { priceInput = it },
+                    onValueChange = onPriceChange,
                     label = { Text("Original Price ($)") },
                     keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
                     modifier = Modifier.fillMaxWidth().testTag("original_price_input")
                 )
                 OutlinedTextField(
                     value = discountInput,
-                    onValueChange = { discountInput = it },
+                    onValueChange = onDiscountChange,
                     label = { Text("Discount (%)") },
                     keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
                     modifier = Modifier.fillMaxWidth()
                 )
                 OutlinedTextField(
                     value = taxInput,
-                    onValueChange = { taxInput = it },
+                    onValueChange = onTaxChange,
                     label = { Text("Sales Tax (%)") },
                     keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
                     modifier = Modifier.fillMaxWidth()
@@ -127,11 +158,14 @@ private fun DiscountView() {
 }
 
 @Composable
-private fun TipSplitView() {
-    var billInput by remember { mutableStateOf("85.00") }
-    var tipPercent by remember { mutableStateOf(18) }
-    var peopleCount by remember { mutableStateOf(3) }
-
+private fun TipSplitView(
+    billInput: String,
+    onBillChange: (String) -> Unit,
+    tipPercent: Int,
+    onTipPercentChange: (Int) -> Unit,
+    peopleCount: Int,
+    onPeopleCountChange: (Int) -> Unit
+) {
     val bill = billInput.toDoubleOrNull() ?: 0.0
     val tipAmount = bill * (tipPercent / 100.0)
     val totalBill = bill + tipAmount
@@ -145,7 +179,7 @@ private fun TipSplitView() {
                 Text("Bill & Tip Splitter", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
                 OutlinedTextField(
                     value = billInput,
-                    onValueChange = { billInput = it },
+                    onValueChange = onBillChange,
                     label = { Text("Bill Total ($)") },
                     keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
                     modifier = Modifier.fillMaxWidth().testTag("bill_amount_input")
@@ -159,7 +193,7 @@ private fun TipSplitView() {
                     listOf(10, 15, 18, 20, 25).forEach { pct ->
                         ToolixFilterChip(
                             selected = tipPercent == pct,
-                            onClick = { tipPercent = pct },
+                            onClick = { onTipPercentChange(pct) },
                             label = "$pct%"
                         )
                     }
@@ -169,7 +203,7 @@ private fun TipSplitView() {
                 Text("Split Between: $peopleCount people", style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.Medium)
                 ToolixSlider(
                     value = peopleCount.toFloat(),
-                    onValueChange = { peopleCount = it.toInt() },
+                    onValueChange = { onPeopleCountChange(it.toInt()) },
                     valueRange = 1f..20f,
                     steps = 18,
                     modifier = Modifier.fillMaxWidth()

@@ -1,5 +1,6 @@
 package com.zykrave.toolixhub.ui.screens
 
+import android.os.Bundle
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -20,6 +21,8 @@ import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.GridItemSpan
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.items
+import androidx.compose.foundation.lazy.grid.rememberLazyGridState
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Favorite
@@ -37,9 +40,14 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.saveable.Saver
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -62,6 +70,7 @@ import com.zykrave.toolixhub.ui.theme.BrutalBorderWidth
 import com.zykrave.toolixhub.ui.theme.ToolixAmber
 import com.zykrave.toolixhub.ui.theme.ToolixEmerald
 import com.zykrave.toolixhub.ui.theme.ToolixPurple
+import kotlinx.coroutines.launch
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -72,9 +81,70 @@ fun HomeScreen(
     onNavigateToTool: (ToolItem) -> Unit,
     onNavigateToSettings: () -> Unit
 ) {
-    var searchQuery by remember { mutableStateOf("") }
-    var selectedCategory by remember { mutableStateOf<ToolCategory?>(null) }
-    var filterFavoritesOnly by remember { mutableStateOf(false) }
+    var searchQuery by rememberSaveable { mutableStateOf("") }
+    var selectedCategoryName by rememberSaveable { mutableStateOf<String?>(null) }
+    var filterFavoritesOnly by rememberSaveable { mutableStateOf(false) }
+
+    val selectedCategory = remember(selectedCategoryName) {
+        selectedCategoryName?.let { name -> ToolCategory.entries.find { it.name == name } }
+    }
+    val activeFilterKey = when {
+        filterFavoritesOnly -> "favorites"
+        selectedCategory != null -> "cat_${selectedCategory.name}"
+        else -> "all"
+    }
+
+    val savedScrollPositions = rememberSaveable(
+        saver = Saver<MutableMap<String, Pair<Int, Int>>, Bundle>(
+            save = { map ->
+                Bundle().apply {
+                    map.forEach { (k, v) -> putIntArray(k, intArrayOf(v.first, v.second)) }
+                }
+            },
+            restore = { bundle ->
+                mutableMapOf<String, Pair<Int, Int>>().apply {
+                    bundle.keySet().forEach { k ->
+                        bundle.getIntArray(k)?.let { arr ->
+                            if (arr.size == 2) put(k, arr[0] to arr[1])
+                        }
+                    }
+                }
+            }
+        )
+    ) { mutableMapOf() }
+
+    val gridState = rememberLazyGridState()
+    val chipRowState = rememberLazyListState()
+    val scope = rememberCoroutineScope()
+
+    LaunchedEffect(activeFilterKey) {
+        val (targetIdx, targetOffset) = savedScrollPositions[activeFilterKey] ?: (0 to 0)
+        gridState.scrollToItem(targetIdx, targetOffset)
+    }
+
+    DisposableEffect(activeFilterKey) {
+        onDispose {
+            savedScrollPositions[activeFilterKey] =
+                gridState.firstVisibleItemIndex to gridState.firstVisibleItemScrollOffset
+        }
+    }
+
+    val selectedChipIndex = when {
+        filterFavoritesOnly -> 1
+        selectedCategory != null -> 2 + ToolCategory.entries.indexOf(selectedCategory)
+        else -> 0
+    }
+
+    LaunchedEffect(selectedChipIndex) {
+        val layoutInfo = chipRowState.layoutInfo
+        val itemInfo = layoutInfo.visibleItemsInfo.find { it.index == selectedChipIndex }
+        val isFullyVisible = itemInfo != null &&
+            itemInfo.offset >= layoutInfo.viewportStartOffset &&
+            (itemInfo.offset + itemInfo.size) <= layoutInfo.viewportEndOffset
+        if (!isFullyVisible) {
+            chipRowState.animateScrollToItem(selectedChipIndex)
+        }
+    }
 
     val allTools: List<ToolItem> = remember { ToolsRegistry.allTools }
 
@@ -156,6 +226,7 @@ fun HomeScreen(
         }
     ) { padding ->
         LazyVerticalGrid(
+            state = gridState,
             columns = GridCells.Adaptive(minSize = 160.dp),
             modifier = Modifier
                 .fillMaxSize()
@@ -168,14 +239,26 @@ fun HomeScreen(
             item(span = { GridItemSpan(maxLineSpan) }) {
                 OutlinedTextField(
                     value = searchQuery,
-                    onValueChange = { searchQuery = it },
+                    onValueChange = { newQuery ->
+                        if (newQuery != searchQuery) {
+                            searchQuery = newQuery
+                            savedScrollPositions[activeFilterKey] = 0 to 0
+                            scope.launch { gridState.scrollToItem(0, 0) }
+                        }
+                    },
                     placeholder = { Text("Search ${allTools.size} offline utilities...") },
                     leadingIcon = {
                         Icon(imageVector = Icons.Default.Search, contentDescription = "Search", tint = MaterialTheme.colorScheme.primary)
                     },
                     trailingIcon = {
                         if (searchQuery.isNotEmpty()) {
-                            IconButton(onClick = { searchQuery = "" }) {
+                            IconButton(
+                                onClick = {
+                                    searchQuery = ""
+                                    savedScrollPositions[activeFilterKey] = 0 to 0
+                                    scope.launch { gridState.scrollToItem(0, 0) }
+                                }
+                            ) {
                                 Icon(imageVector = Icons.Default.Close, contentDescription = "Clear search")
                             }
                         }
@@ -197,6 +280,7 @@ fun HomeScreen(
             // Category Filter Chips Row
             item(span = { GridItemSpan(maxLineSpan) }) {
                 LazyRow(
+                    state = chipRowState,
                     horizontalArrangement = Arrangement.spacedBy(8.dp),
                     contentPadding = PaddingValues(vertical = 4.dp)
                 ) {
@@ -204,7 +288,9 @@ fun HomeScreen(
                         ToolixFilterChip(
                             selected = selectedCategory == null && !filterFavoritesOnly,
                             onClick = {
-                                selectedCategory = null
+                                savedScrollPositions[activeFilterKey] =
+                                    gridState.firstVisibleItemIndex to gridState.firstVisibleItemScrollOffset
+                                selectedCategoryName = null
                                 filterFavoritesOnly = false
                             },
                             label = "All Tools (${allTools.size})"
@@ -215,8 +301,10 @@ fun HomeScreen(
                         ToolixFilterChip(
                             selected = filterFavoritesOnly,
                             onClick = {
+                                savedScrollPositions[activeFilterKey] =
+                                    gridState.firstVisibleItemIndex to gridState.firstVisibleItemScrollOffset
                                 filterFavoritesOnly = !filterFavoritesOnly
-                                if (filterFavoritesOnly) selectedCategory = null
+                                if (filterFavoritesOnly) selectedCategoryName = null
                             },
                             label = "★ Favorites (${favorites.size})",
                             selectedAccentColor = ToolixAmber
@@ -229,7 +317,9 @@ fun HomeScreen(
                         ToolixFilterChip(
                             selected = selectedCategory == cat && !filterFavoritesOnly,
                             onClick = {
-                                selectedCategory = if (selectedCategory == cat) null else cat
+                                savedScrollPositions[activeFilterKey] =
+                                    gridState.firstVisibleItemIndex to gridState.firstVisibleItemScrollOffset
+                                selectedCategoryName = if (selectedCategory == cat) null else cat.name
                                 filterFavoritesOnly = false
                             },
                             label = cat.title,

@@ -69,6 +69,18 @@ fun ImageBase64Screen(
 ) {
     var selectedTab by remember { mutableIntStateOf(0) }
     val tabs = listOf("Image to Base64", "Base64 to Image")
+    val scrollStates = List(tabs.size) { rememberScrollState() }
+
+    var base64String by remember { mutableStateOf("") }
+    var mimeType by remember { mutableStateOf("image/jpeg") }
+    var includeDataUriPrefix by remember { mutableStateOf(true) }
+    var loadedBitmap by remember { mutableStateOf<Bitmap?>(null) }
+
+    var inputBase64 by remember { mutableStateOf("") }
+    var decodedBitmap by remember { mutableStateOf<Bitmap?>(null) }
+    var decodedBytes by remember { mutableStateOf<ByteArray?>(null) }
+    var decodedMimeType by remember { mutableStateOf<String?>(null) }
+    var errorMessage by remember { mutableStateOf<String?>(null) }
 
     ToolixToolScaffold(
         title = "Image Base64 Converter",
@@ -80,7 +92,6 @@ fun ImageBase64Screen(
             modifier = Modifier
                 .fillMaxSize()
                 .padding(padding)
-                .verticalScroll(rememberScrollState())
         ) {
             TabRow(
                 selectedTabIndex = selectedTab,
@@ -95,11 +106,41 @@ fun ImageBase64Screen(
                 }
             }
 
-            Column(modifier = Modifier.padding(16.dp)) {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .weight(1f)
+                    .verticalScroll(scrollStates[selectedTab])
+                    .padding(16.dp)
+            ) {
                 if (selectedTab == 0) {
-                    ImageToBase64View()
+                    ImageToBase64View(
+                        base64String = base64String,
+                        mimeType = mimeType,
+                        includeDataUriPrefix = includeDataUriPrefix,
+                        onIncludeDataUriPrefixChange = { includeDataUriPrefix = it },
+                        loadedBitmap = loadedBitmap,
+                        onImageEncoded = { encoded, detectedMime, bmp ->
+                            base64String = encoded
+                            mimeType = detectedMime
+                            loadedBitmap = bmp
+                        }
+                    )
                 } else {
-                    Base64ToImageView()
+                    Base64ToImageView(
+                        inputBase64 = inputBase64,
+                        onInputBase64Change = { inputBase64 = it },
+                        decodedBitmap = decodedBitmap,
+                        decodedBytes = decodedBytes,
+                        decodedMimeType = decodedMimeType,
+                        errorMessage = errorMessage,
+                        onDecodeResult = { bmp, bytes, mime, err ->
+                            decodedBitmap = bmp
+                            decodedBytes = bytes
+                            decodedMimeType = mime
+                            errorMessage = err
+                        }
+                    )
                 }
             }
         }
@@ -107,12 +148,15 @@ fun ImageBase64Screen(
 }
 
 @Composable
-private fun ImageToBase64View() {
+private fun ImageToBase64View(
+    base64String: String,
+    mimeType: String,
+    includeDataUriPrefix: Boolean,
+    onIncludeDataUriPrefixChange: (Boolean) -> Unit,
+    loadedBitmap: Bitmap?,
+    onImageEncoded: (String, String, Bitmap?) -> Unit
+) {
     val context = LocalContext.current
-    var base64String by remember { mutableStateOf("") }
-    var mimeType by remember { mutableStateOf("image/jpeg") }
-    var includeDataUriPrefix by remember { mutableStateOf(true) }
-    var loadedBitmap by remember { mutableStateOf<Bitmap?>(null) }
 
     val photoPicker = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.PickVisualMedia()
@@ -121,11 +165,11 @@ private fun ImageToBase64View() {
             try {
                 context.contentResolver.openInputStream(it)?.use { stream ->
                     val raw = stream.readBytes()
-                    mimeType = ImageUtils.detectMimeType(context, it, raw) ?: "image/jpeg"
+                    val detectedMime = ImageUtils.detectMimeType(context, it, raw) ?: "image/jpeg"
                     val decoded = BitmapFactory.decodeByteArray(raw, 0, raw.size)
-                    loadedBitmap = decoded?.let { b -> ImageUtils.applyExifOrientation(raw, b) }
+                    val oriented = decoded?.let { b -> ImageUtils.applyExifOrientation(raw, b) }
                     val encoded = Base64.encodeToString(raw, Base64.NO_WRAP)
-                    base64String = encoded
+                    onImageEncoded(encoded, detectedMime, oriented)
                 }
             } catch (e: Exception) {
                 Toast.makeText(context, "Could not convert image", Toast.LENGTH_SHORT).show()
@@ -158,7 +202,7 @@ private fun ImageToBase64View() {
 
                 if (base64String.isNotEmpty()) {
                     Row(verticalAlignment = Alignment.CenterVertically) {
-                        Checkbox(checked = includeDataUriPrefix, onCheckedChange = { includeDataUriPrefix = it })
+                        Checkbox(checked = includeDataUriPrefix, onCheckedChange = onIncludeDataUriPrefixChange)
                         Text("Include 'data:$mimeType;base64,' prefix")
                     }
                 }
@@ -205,25 +249,24 @@ private fun ImageToBase64View() {
 }
 
 @Composable
-private fun Base64ToImageView() {
+private fun Base64ToImageView(
+    inputBase64: String,
+    onInputBase64Change: (String) -> Unit,
+    decodedBitmap: Bitmap?,
+    decodedBytes: ByteArray?,
+    decodedMimeType: String?,
+    errorMessage: String?,
+    onDecodeResult: (Bitmap?, ByteArray?, String?, String?) -> Unit
+) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
-    var inputBase64 by remember { mutableStateOf("") }
-    var decodedBitmap by remember { mutableStateOf<Bitmap?>(null) }
-    var decodedBytes by remember { mutableStateOf<ByteArray?>(null) }
-    var decodedMimeType by remember { mutableStateOf<String?>(null) }
-    var errorMessage by remember { mutableStateOf<String?>(null) }
     var isSaving by remember { mutableStateOf(false) }
 
     fun decode() {
-        errorMessage = null
-        decodedBitmap = null
-        decodedBytes = null
-        decodedMimeType = null
         try {
             val clean = inputBase64.substringAfter("base64,").trim()
             if (clean.isBlank()) {
-                errorMessage = "Please enter a base64 string."
+                onDecodeResult(null, null, null, "Please enter a base64 string.")
                 return
             }
             val bytes = Base64.decode(clean, Base64.DEFAULT)
@@ -231,14 +274,13 @@ private fun Base64ToImageView() {
             BitmapFactory.decodeByteArray(bytes, 0, bytes.size, boundsOpts)
             val bmp = BitmapFactory.decodeByteArray(bytes, 0, bytes.size)
             if (bmp != null) {
-                decodedBitmap = bmp
-                decodedBytes = bytes
-                decodedMimeType = boundsOpts.outMimeType?.takeIf { it.isNotBlank() }
+                val detectedMime = boundsOpts.outMimeType?.takeIf { it.isNotBlank() }
+                onDecodeResult(bmp, bytes, detectedMime, null)
             } else {
-                errorMessage = "Invalid image data in Base64 string."
+                onDecodeResult(null, null, null, "Invalid image data in Base64 string.")
             }
         } catch (e: Exception) {
-            errorMessage = "Decode error: ${e.localizedMessage}"
+            onDecodeResult(null, null, null, "Decode error: ${e.localizedMessage}")
         }
     }
 
@@ -307,7 +349,7 @@ private fun Base64ToImageView() {
                 Text("Paste Base64 Image Code", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
                 OutlinedTextField(
                     value = inputBase64,
-                    onValueChange = { inputBase64 = it },
+                    onValueChange = onInputBase64Change,
                     placeholder = { Text("data:image/png;base64,iVBORw0KGgo...") },
                     modifier = Modifier.fillMaxWidth().height(140.dp)
                 )
