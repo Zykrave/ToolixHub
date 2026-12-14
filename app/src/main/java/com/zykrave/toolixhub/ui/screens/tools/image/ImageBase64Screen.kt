@@ -100,6 +100,7 @@ fun ImageBase64Screen(
 private fun ImageToBase64View() {
     val context = LocalContext.current
     var base64String by remember { mutableStateOf("") }
+    var mimeType by remember { mutableStateOf("image/jpeg") }
     var includeDataUriPrefix by remember { mutableStateOf(true) }
     var loadedBitmap by remember { mutableStateOf<Bitmap?>(null) }
 
@@ -110,6 +111,12 @@ private fun ImageToBase64View() {
             try {
                 context.contentResolver.openInputStream(it)?.use { stream ->
                     val raw = stream.readBytes()
+                    val boundsOpts = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+                    BitmapFactory.decodeByteArray(raw, 0, raw.size, boundsOpts)
+                    val detectedMime = boundsOpts.outMimeType?.takeIf { m -> m.isNotBlank() }
+                        ?: context.contentResolver.getType(it)?.takeIf { m -> m.isNotBlank() }
+                        ?: "image/jpeg"
+                    mimeType = detectedMime
                     loadedBitmap = BitmapFactory.decodeByteArray(raw, 0, raw.size)
                     val encoded = Base64.encodeToString(raw, Base64.NO_WRAP)
                     base64String = encoded
@@ -121,7 +128,7 @@ private fun ImageToBase64View() {
     }
 
     val finalString = if (includeDataUriPrefix && base64String.isNotEmpty()) {
-        "data:image/jpeg;base64,$base64String"
+        "data:$mimeType;base64,$base64String"
     } else {
         base64String
     }
@@ -146,7 +153,7 @@ private fun ImageToBase64View() {
                 if (base64String.isNotEmpty()) {
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         Checkbox(checked = includeDataUriPrefix, onCheckedChange = { includeDataUriPrefix = it })
-                        Text("Include 'data:image/jpeg;base64,' prefix")
+                        Text("Include 'data:$mimeType;base64,' prefix")
                     }
                 }
             }

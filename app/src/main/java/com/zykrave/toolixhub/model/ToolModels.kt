@@ -229,7 +229,7 @@ object ToolsRegistry {
         ToolItem(
             id = "image_cropper",
             title = "Basic Image Cropper",
-            description = "Crop with 1:1, 4:3, 16:9, or free aspect ratio",
+            description = "Center-crop to 1:1, 4:3, 16:9 or 3:2",
             category = ToolCategory.IMAGE,
             icon = Icons.Default.ContentCut,
             route = "tool_image_cropper"
@@ -278,8 +278,8 @@ object ToolsRegistry {
         ),
         ToolItem(
             id = "rand_name",
-            title = "Name & Username Generator",
-            description = "Generate handles and names for tech, fantasy, and more",
+            title = "Random Name Picker",
+            description = "Pick a winner or shuffle your list of names",
             category = ToolCategory.RANDOM,
             icon = Icons.Default.Person,
             route = "tool_rand_name"
@@ -389,7 +389,7 @@ object ToolsRegistry {
         ToolItem(
             id = "sensor_flashlight",
             title = "Flashlight & Torch",
-            description = "Quick device LED torch toggle with SOS strobe feature",
+            description = "LED torch and colored screen light",
             category = ToolCategory.MEASUREMENT,
             icon = Icons.Default.FlashlightOn,
             route = "tool_sensor_flashlight"
@@ -407,7 +407,7 @@ object ToolsRegistry {
         ToolItem(
             id = "timer_countdown",
             title = "Countdown Timer",
-            description = "Precise timer with custom label and visual progress ring",
+            description = "Countdown with presets, progress ring and vibration",
             category = ToolCategory.TIMERS,
             icon = Icons.Default.HourglassBottom,
             route = "tool_timer_countdown"
@@ -449,7 +449,7 @@ object ToolsRegistry {
         ToolItem(
             id = "qr_scanner",
             title = "QR Code Scanner",
-            description = "Scan QR codes and barcodes using the camera",
+            description = "Decode QR codes and barcodes from gallery images",
             category = ToolCategory.QR_UTILITY,
             icon = Icons.Default.QrCodeScanner,
             route = "tool_qr_scanner"
