@@ -1,8 +1,11 @@
 package com.zykrave.toolixhub.ui.screens.tools.image
 
+import android.Manifest
+import android.content.pm.PackageManager
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
 import android.net.Uri
+import android.os.Build
 import android.widget.Toast
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
@@ -28,6 +31,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -37,10 +41,16 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
+import androidx.core.content.ContextCompat
 import com.zykrave.toolixhub.ui.components.EmptyStateView
 import com.zykrave.toolixhub.ui.components.ResultCard
 import com.zykrave.toolixhub.ui.components.ToolixCard
 import com.zykrave.toolixhub.ui.components.ToolixToolScaffold
+import com.zykrave.toolixhub.util.ImageUtils
+import com.zykrave.toolixhub.util.MediaSaver
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 
 @Composable
 fun ImageCropperScreen(
@@ -49,11 +59,14 @@ fun ImageCropperScreen(
     onToggleFavorite: () -> Unit
 ) {
     val context = LocalContext.current
+    val scope = rememberCoroutineScope()
     var originalBitmap by remember { mutableStateOf<Bitmap?>(null) }
+    var sourceMimeType by remember { mutableStateOf<String?>(null) }
     var selectedRatioIdx by remember { mutableIntStateOf(0) }
     val ratios = listOf("Original", "1:1 Square", "4:3 Standard", "16:9 Widescreen", "3:2 Photo")
 
     var croppedBitmap by remember { mutableStateOf<Bitmap?>(null) }
+    var isSaving by remember { mutableStateOf(false) }
 
     fun performCrop(bmp: Bitmap, ratioIndex: Int) {
         val w = bmp.width
@@ -93,15 +106,60 @@ fun ImageCropperScreen(
         }
     }
 
+    fun performSave(bmp: Bitmap, mime: String?) {
+        if (isSaving) return
+        isSaving = true
+        scope.launch {
+            val saved = withContext(Dispatchers.IO) {
+                val (bytes, ext, outMime) = ImageUtils.encodeForResizedOrCropped(bmp, mime)
+                val fileName = "ToolixHub_Cropped_${System.currentTimeMillis()}.$ext"
+                MediaSaver.saveBytesToGallery(context, bytes, fileName, outMime)
+            }
+            val msg = if (saved) "Saved to Pictures/ToolixHub" else "Failed to save image"
+            Toast.makeText(context, msg, Toast.LENGTH_SHORT).show()
+            isSaving = false
+        }
+    }
+
+    val storagePermissionLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.RequestPermission()
+    ) { isGranted ->
+        if (isGranted) {
+            croppedBitmap?.let { performSave(it, sourceMimeType) }
+        } else {
+            Toast.makeText(context, "Storage permission denied", Toast.LENGTH_SHORT).show()
+        }
+    }
+
+    fun saveCroppedImage() {
+        val bmp = croppedBitmap ?: return
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+            performSave(bmp, sourceMimeType)
+        } else {
+            val hasPermission = ContextCompat.checkSelfPermission(
+                context,
+                Manifest.permission.WRITE_EXTERNAL_STORAGE
+            ) == PackageManager.PERMISSION_GRANTED
+            if (hasPermission) {
+                performSave(bmp, sourceMimeType)
+            } else {
+                storagePermissionLauncher.launch(Manifest.permission.WRITE_EXTERNAL_STORAGE)
+            }
+        }
+    }
+
     val photoPicker = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.PickVisualMedia()
     ) { uri: Uri? ->
         uri?.let {
             try {
                 context.contentResolver.openInputStream(it)?.use { stream ->
-                    val bmp = BitmapFactory.decodeStream(stream)
-                    originalBitmap = bmp
-                    bmp?.let { b -> performCrop(b, selectedRatioIdx) }
+                    val rawBytes = stream.readBytes()
+                    sourceMimeType = ImageUtils.detectMimeType(context, it, rawBytes)
+                    val decoded = BitmapFactory.decodeByteArray(rawBytes, 0, rawBytes.size)
+                    val oriented = decoded?.let { b -> ImageUtils.applyExifOrientation(rawBytes, b) }
+                    originalBitmap = oriented
+                    oriented?.let { b -> performCrop(b, selectedRatioIdx) }
                 }
             } catch (e: Exception) {
                 Toast.makeText(context, "Could not open image", Toast.LENGTH_SHORT).show()
@@ -199,6 +257,14 @@ fun ImageCropperScreen(
                         value = "${bmp.width} × ${bmp.height} px",
                         subtitle = "Aspect ratio: ${ratios[selectedRatioIdx]} (Original: ${originalBitmap?.width} × ${originalBitmap?.height} px)"
                     )
+
+                    Button(
+                        onClick = { saveCroppedImage() },
+                        enabled = !isSaving,
+                        modifier = Modifier.fillMaxWidth().testTag("save_cropped_image_button")
+                    ) {
+                        Text(if (isSaving) "Saving..." else "Save to Gallery")
+                    }
                 }
             }
         }

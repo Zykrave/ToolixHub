@@ -1,11 +1,14 @@
 package com.zykrave.toolixhub.ui.screens.tools.image
 
+import android.Manifest
 import android.content.ClipData
 import android.content.ClipboardManager
 import android.content.Context
+import android.content.pm.PackageManager
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
 import android.net.Uri
+import android.os.Build
 import android.util.Base64
 import android.widget.Toast
 import androidx.activity.compose.rememberLauncherForActivityResult
@@ -35,6 +38,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -45,10 +49,16 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
+import androidx.core.content.ContextCompat
 import com.zykrave.toolixhub.ui.components.EmptyStateView
 import com.zykrave.toolixhub.ui.components.ResultCard
 import com.zykrave.toolixhub.ui.components.ToolixCard
 import com.zykrave.toolixhub.ui.components.ToolixToolScaffold
+import com.zykrave.toolixhub.util.ImageUtils
+import com.zykrave.toolixhub.util.MediaSaver
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import java.io.ByteArrayOutputStream
 
 @Composable
@@ -111,13 +121,9 @@ private fun ImageToBase64View() {
             try {
                 context.contentResolver.openInputStream(it)?.use { stream ->
                     val raw = stream.readBytes()
-                    val boundsOpts = BitmapFactory.Options().apply { inJustDecodeBounds = true }
-                    BitmapFactory.decodeByteArray(raw, 0, raw.size, boundsOpts)
-                    val detectedMime = boundsOpts.outMimeType?.takeIf { m -> m.isNotBlank() }
-                        ?: context.contentResolver.getType(it)?.takeIf { m -> m.isNotBlank() }
-                        ?: "image/jpeg"
-                    mimeType = detectedMime
-                    loadedBitmap = BitmapFactory.decodeByteArray(raw, 0, raw.size)
+                    mimeType = ImageUtils.detectMimeType(context, it, raw) ?: "image/jpeg"
+                    val decoded = BitmapFactory.decodeByteArray(raw, 0, raw.size)
+                    loadedBitmap = decoded?.let { b -> ImageUtils.applyExifOrientation(raw, b) }
                     val encoded = Base64.encodeToString(raw, Base64.NO_WRAP)
                     base64String = encoded
                 }
@@ -201,13 +207,19 @@ private fun ImageToBase64View() {
 @Composable
 private fun Base64ToImageView() {
     val context = LocalContext.current
+    val scope = rememberCoroutineScope()
     var inputBase64 by remember { mutableStateOf("") }
     var decodedBitmap by remember { mutableStateOf<Bitmap?>(null) }
+    var decodedBytes by remember { mutableStateOf<ByteArray?>(null) }
+    var decodedMimeType by remember { mutableStateOf<String?>(null) }
     var errorMessage by remember { mutableStateOf<String?>(null) }
+    var isSaving by remember { mutableStateOf(false) }
 
     fun decode() {
         errorMessage = null
         decodedBitmap = null
+        decodedBytes = null
+        decodedMimeType = null
         try {
             val clean = inputBase64.substringAfter("base64,").trim()
             if (clean.isBlank()) {
@@ -215,14 +227,77 @@ private fun Base64ToImageView() {
                 return
             }
             val bytes = Base64.decode(clean, Base64.DEFAULT)
+            val boundsOpts = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+            BitmapFactory.decodeByteArray(bytes, 0, bytes.size, boundsOpts)
             val bmp = BitmapFactory.decodeByteArray(bytes, 0, bytes.size)
             if (bmp != null) {
                 decodedBitmap = bmp
+                decodedBytes = bytes
+                decodedMimeType = boundsOpts.outMimeType?.takeIf { it.isNotBlank() }
             } else {
                 errorMessage = "Invalid image data in Base64 string."
             }
         } catch (e: Exception) {
             errorMessage = "Decode error: ${e.localizedMessage}"
+        }
+    }
+
+    fun performSave(bmp: Bitmap, rawBytes: ByteArray, mime: String?) {
+        if (isSaving) return
+        isSaving = true
+        scope.launch {
+            val saved = withContext(Dispatchers.IO) {
+                val (bytesToSave, ext, outMime) = when {
+                    mime.equals("image/jpeg", ignoreCase = true) ->
+                        Triple(rawBytes, "jpg", "image/jpeg")
+                    mime.equals("image/png", ignoreCase = true) ->
+                        Triple(rawBytes, "png", "image/png")
+                    mime.equals("image/webp", ignoreCase = true) ->
+                        Triple(rawBytes, "webp", "image/webp")
+                    else -> {
+                        val stream = ByteArrayOutputStream()
+                        bmp.compress(Bitmap.CompressFormat.PNG, 100, stream)
+                        Triple(stream.toByteArray(), "png", "image/png")
+                    }
+                }
+                val fileName = "ToolixHub_Base64_${System.currentTimeMillis()}.$ext"
+                MediaSaver.saveBytesToGallery(context, bytesToSave, fileName, outMime)
+            }
+            val msg = if (saved) "Saved to Pictures/ToolixHub" else "Failed to save image"
+            Toast.makeText(context, msg, Toast.LENGTH_SHORT).show()
+            isSaving = false
+        }
+    }
+
+    val storagePermissionLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.RequestPermission()
+    ) { isGranted ->
+        if (isGranted) {
+            val bmp = decodedBitmap
+            val bytes = decodedBytes
+            if (bmp != null && bytes != null) {
+                performSave(bmp, bytes, decodedMimeType)
+            }
+        } else {
+            Toast.makeText(context, "Storage permission denied", Toast.LENGTH_SHORT).show()
+        }
+    }
+
+    fun saveDecodedImage() {
+        val bmp = decodedBitmap ?: return
+        val bytes = decodedBytes ?: return
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+            performSave(bmp, bytes, decodedMimeType)
+        } else {
+            val hasPermission = ContextCompat.checkSelfPermission(
+                context,
+                Manifest.permission.WRITE_EXTERNAL_STORAGE
+            ) == PackageManager.PERMISSION_GRANTED
+            if (hasPermission) {
+                performSave(bmp, bytes, decodedMimeType)
+            } else {
+                storagePermissionLauncher.launch(Manifest.permission.WRITE_EXTERNAL_STORAGE)
+            }
         }
     }
 
@@ -277,6 +352,16 @@ private fun Base64ToImageView() {
                 value = "${bmp.width} × ${bmp.height} px",
                 subtitle = "Successfully reconstructed from Base64"
             )
+
+            if (decodedBytes != null) {
+                Button(
+                    onClick = { saveDecodedImage() },
+                    enabled = !isSaving,
+                    modifier = Modifier.fillMaxWidth().testTag("save_base64_image_button")
+                ) {
+                    Text(if (isSaving) "Saving..." else "Save to Gallery")
+                }
+            }
         }
     }
 }

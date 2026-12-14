@@ -1,8 +1,11 @@
 package com.zykrave.toolixhub.ui.screens.tools.image
 
+import android.Manifest
+import android.content.pm.PackageManager
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
 import android.net.Uri
+import android.os.Build
 import android.widget.Toast
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
@@ -31,6 +34,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -42,10 +46,16 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
+import androidx.core.content.ContextCompat
 import com.zykrave.toolixhub.ui.components.EmptyStateView
 import com.zykrave.toolixhub.ui.components.ResultCard
 import com.zykrave.toolixhub.ui.components.ToolixCard
 import com.zykrave.toolixhub.ui.components.ToolixToolScaffold
+import com.zykrave.toolixhub.util.ImageUtils
+import com.zykrave.toolixhub.util.MediaSaver
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 
 @Composable
 fun ImageResizerScreen(
@@ -54,13 +64,16 @@ fun ImageResizerScreen(
     onToggleFavorite: () -> Unit
 ) {
     val context = LocalContext.current
+    val scope = rememberCoroutineScope()
     var originalBitmap by remember { mutableStateOf<Bitmap?>(null) }
+    var sourceMimeType by remember { mutableStateOf<String?>(null) }
     var scalePercent by remember { mutableFloatStateOf(50f) }
     var lockRatio by remember { mutableStateOf(true) }
     var widthInput by remember { mutableStateOf("") }
     var heightInput by remember { mutableStateOf("") }
 
     var resizedBitmap by remember { mutableStateOf<Bitmap?>(null) }
+    var isSaving by remember { mutableStateOf(false) }
 
     fun updateResized(newW: Int, newH: Int) {
         val orig = originalBitmap ?: return
@@ -73,15 +86,60 @@ fun ImageResizerScreen(
         }
     }
 
+    fun performSave(bmp: Bitmap, mime: String?) {
+        if (isSaving) return
+        isSaving = true
+        scope.launch {
+            val saved = withContext(Dispatchers.IO) {
+                val (bytes, ext, outMime) = ImageUtils.encodeForResizedOrCropped(bmp, mime)
+                val fileName = "ToolixHub_Resized_${System.currentTimeMillis()}.$ext"
+                MediaSaver.saveBytesToGallery(context, bytes, fileName, outMime)
+            }
+            val msg = if (saved) "Saved to Pictures/ToolixHub" else "Failed to save image"
+            Toast.makeText(context, msg, Toast.LENGTH_SHORT).show()
+            isSaving = false
+        }
+    }
+
+    val storagePermissionLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.RequestPermission()
+    ) { isGranted ->
+        if (isGranted) {
+            resizedBitmap?.let { performSave(it, sourceMimeType) }
+        } else {
+            Toast.makeText(context, "Storage permission denied", Toast.LENGTH_SHORT).show()
+        }
+    }
+
+    fun saveResizedImage() {
+        val bmp = resizedBitmap ?: return
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+            performSave(bmp, sourceMimeType)
+        } else {
+            val hasPermission = ContextCompat.checkSelfPermission(
+                context,
+                Manifest.permission.WRITE_EXTERNAL_STORAGE
+            ) == PackageManager.PERMISSION_GRANTED
+            if (hasPermission) {
+                performSave(bmp, sourceMimeType)
+            } else {
+                storagePermissionLauncher.launch(Manifest.permission.WRITE_EXTERNAL_STORAGE)
+            }
+        }
+    }
+
     val photoPicker = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.PickVisualMedia()
     ) { uri: Uri? ->
         uri?.let {
             try {
                 context.contentResolver.openInputStream(it)?.use { stream ->
-                    val bmp = BitmapFactory.decodeStream(stream)
-                    originalBitmap = bmp
-                    bmp?.let { b ->
+                    val rawBytes = stream.readBytes()
+                    sourceMimeType = ImageUtils.detectMimeType(context, it, rawBytes)
+                    val decoded = BitmapFactory.decodeByteArray(rawBytes, 0, rawBytes.size)
+                    val oriented = decoded?.let { b -> ImageUtils.applyExifOrientation(rawBytes, b) }
+                    originalBitmap = oriented
+                    oriented?.let { b ->
                         val targetW = (b.width * (scalePercent / 100f)).toInt().coerceAtLeast(1)
                         val targetH = (b.height * (scalePercent / 100f)).toInt().coerceAtLeast(1)
                         widthInput = targetW.toString()
@@ -222,6 +280,14 @@ fun ImageResizerScreen(
                         value = "${bmp.width} × ${bmp.height} px",
                         subtitle = "Scaled from ${originalBitmap?.width} × ${originalBitmap?.height} px"
                     )
+
+                    Button(
+                        onClick = { saveResizedImage() },
+                        enabled = !isSaving,
+                        modifier = Modifier.fillMaxWidth().testTag("save_resized_image_button")
+                    ) {
+                        Text(if (isSaving) "Saving..." else "Save to Gallery")
+                    }
                 }
             }
         }

@@ -5,8 +5,6 @@ import android.content.pm.PackageManager
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
 import android.graphics.Canvas
-import android.graphics.Matrix
-import android.media.ExifInterface
 import android.net.Uri
 import android.os.Build
 import android.widget.Toast
@@ -55,11 +53,11 @@ import com.zykrave.toolixhub.ui.components.EmptyStateView
 import com.zykrave.toolixhub.ui.components.ResultCard
 import com.zykrave.toolixhub.ui.components.ToolixCard
 import com.zykrave.toolixhub.ui.components.ToolixToolScaffold
+import com.zykrave.toolixhub.util.ImageUtils
 import com.zykrave.toolixhub.util.MediaSaver
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
-import java.io.ByteArrayInputStream
 import java.io.ByteArrayOutputStream
 
 @Composable
@@ -76,36 +74,6 @@ fun ImageCompressorScreen(
     var compressedBytes by remember { mutableStateOf<ByteArray?>(null) }
     var compressedBitmap by remember { mutableStateOf<Bitmap?>(null) }
     var isSaving by remember { mutableStateOf(false) }
-
-    fun applyExifOrientation(rawBytes: ByteArray, bitmap: Bitmap): Bitmap {
-        return try {
-            val exif = ExifInterface(ByteArrayInputStream(rawBytes))
-            val orientation = exif.getAttributeInt(
-                ExifInterface.TAG_ORIENTATION,
-                ExifInterface.ORIENTATION_NORMAL
-            )
-            val matrix = Matrix()
-            when (orientation) {
-                ExifInterface.ORIENTATION_ROTATE_90 -> matrix.postRotate(90f)
-                ExifInterface.ORIENTATION_ROTATE_180 -> matrix.postRotate(180f)
-                ExifInterface.ORIENTATION_ROTATE_270 -> matrix.postRotate(270f)
-                ExifInterface.ORIENTATION_FLIP_HORIZONTAL -> matrix.postScale(-1f, 1f)
-                ExifInterface.ORIENTATION_FLIP_VERTICAL -> matrix.postScale(1f, -1f)
-                ExifInterface.ORIENTATION_TRANSPOSE -> {
-                    matrix.postRotate(90f)
-                    matrix.postScale(-1f, 1f)
-                }
-                ExifInterface.ORIENTATION_TRANSVERSE -> {
-                    matrix.postRotate(270f)
-                    matrix.postScale(-1f, 1f)
-                }
-                else -> return bitmap
-            }
-            Bitmap.createBitmap(bitmap, 0, 0, bitmap.width, bitmap.height, matrix, true)
-        } catch (e: Exception) {
-            bitmap
-        }
-    }
 
     fun compress(bitmap: Bitmap, q: Int) {
         val source = if (bitmap.hasAlpha()) {
@@ -174,7 +142,7 @@ fun ImageCompressorScreen(
                     val rawBytes = stream.readBytes()
                     originalSizeBytes = rawBytes.size
                     val decoded = BitmapFactory.decodeByteArray(rawBytes, 0, rawBytes.size)
-                    val oriented = decoded?.let { b -> applyExifOrientation(rawBytes, b) }
+                    val oriented = decoded?.let { b -> ImageUtils.applyExifOrientation(rawBytes, b) }
                     originalBitmap = oriented
                     oriented?.let { b -> compress(b, quality.toInt()) }
                 }
