@@ -58,30 +58,45 @@ fun RandomNumberScreen(
     var allowDuplicates by remember { mutableStateOf(false) }
     var sortAscending by remember { mutableStateOf(false) }
 
-    val generatedNumbers = remember { mutableStateListOf(42) }
+    val generatedNumbers = remember { mutableStateListOf(42L) }
     val context = LocalContext.current
 
+    fun nextRandomInRange(minVal: Long, maxVal: Long): Long {
+        return when {
+            maxVal < Long.MAX_VALUE -> Random.nextLong(minVal, maxVal + 1L)
+            minVal > Long.MIN_VALUE -> Random.nextLong(minVal - 1L, Long.MAX_VALUE) + 1L
+            else -> Random.nextLong()
+        }
+    }
+
     fun generate() {
-        val min = minInput.toIntOrNull() ?: 1
-        val max = maxInput.toIntOrNull() ?: 100
+        val min = minInput.trim().toLongOrNull()
+        val max = maxInput.trim().toLongOrNull()
+        if (min == null || max == null) {
+            Toast.makeText(context, "Please enter valid Min and Max integers", Toast.LENGTH_SHORT).show()
+            return
+        }
         if (min > max) {
             Toast.makeText(context, "Minimum must be less than or equal to Maximum", Toast.LENGTH_SHORT).show()
             return
         }
 
-        val rangeSize = (max - min + 1)
-        if (!allowDuplicates && count > rangeSize) {
+        val diff = max - min
+        val hasOverflow = min < 0L && max > 0L && diff < 0L
+        if (!allowDuplicates && !hasOverflow && diff < count.toLong() - 1L) {
             Toast.makeText(context, "Range too small for $count unique numbers", Toast.LENGTH_SHORT).show()
             return
         }
 
         generatedNumbers.clear()
         val list = if (allowDuplicates) {
-            (1..count).map { Random.nextInt(min, max + 1) }
+            (1..count).map { nextRandomInRange(min, max) }
         } else {
-            val pool = (min..max).toMutableList()
-            pool.shuffle()
-            pool.take(count)
+            val picked = LinkedHashSet<Long>(count)
+            while (picked.size < count) {
+                picked.add(nextRandomInRange(min, max))
+            }
+            picked.toList()
         }
 
         val finalList = if (sortAscending) list.sorted() else list

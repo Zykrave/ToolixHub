@@ -37,9 +37,13 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.core.content.ContextCompat
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
+import androidx.lifecycle.compose.LocalLifecycleOwner
 import com.zykrave.toolixhub.ui.components.ResultCard
 import com.zykrave.toolixhub.ui.components.ToolixCard
 import com.zykrave.toolixhub.ui.components.ToolixToolScaffold
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.withContext
@@ -70,6 +74,19 @@ fun SoundMeterScreen(
     var currentDb by remember { mutableFloatStateOf(0f) }
     var peakDb by remember { mutableFloatStateOf(0f) }
 
+    val lifecycleOwner = LocalLifecycleOwner.current
+    DisposableEffect(lifecycleOwner) {
+        val observer = LifecycleEventObserver { _, event ->
+            if (event == Lifecycle.Event.ON_STOP) {
+                isRecording = false
+            }
+        }
+        lifecycleOwner.lifecycle.addObserver(observer)
+        onDispose {
+            lifecycleOwner.lifecycle.removeObserver(observer)
+        }
+    }
+
     LaunchedEffect(isRecording, hasPermission) {
         if (!isRecording || !hasPermission) return@LaunchedEffect
 
@@ -80,9 +97,10 @@ fun SoundMeterScreen(
             val minBufSize = AudioRecord.getMinBufferSize(sampleRate, channelConfig, audioFormat)
             val bufferSize = max(minBufSize, 2048)
             val buffer = ShortArray(bufferSize)
+            var recorder: AudioRecord? = null
 
             try {
-                val recorder = AudioRecord(
+                recorder = AudioRecord(
                     MediaRecorder.AudioSource.MIC,
                     sampleRate,
                     channelConfig,
@@ -113,14 +131,26 @@ fun SoundMeterScreen(
                             }
                         }
                     }
-
-                    recorder.stop()
-                    recorder.release()
+                } else {
+                    withContext(Dispatchers.Main) { isRecording = false }
                 }
+            } catch (e: CancellationException) {
+                throw e
             } catch (e: SecurityException) {
-                // Permission revoked
+                withContext(Dispatchers.Main) { isRecording = false }
             } catch (e: Exception) {
-                // Hardware error
+                withContext(Dispatchers.Main) { isRecording = false }
+            } finally {
+                try {
+                    if (recorder?.recordingState == AudioRecord.RECORDSTATE_RECORDING) {
+                        recorder.stop()
+                    }
+                } catch (_: Exception) {
+                }
+                try {
+                    recorder?.release()
+                } catch (_: Exception) {
+                }
             }
         }
     }

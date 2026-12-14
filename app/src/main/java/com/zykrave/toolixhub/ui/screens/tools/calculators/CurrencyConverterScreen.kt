@@ -31,6 +31,8 @@ import com.zykrave.toolixhub.ui.components.ToolixCard
 import com.zykrave.toolixhub.ui.components.ToolixDropdown
 import com.zykrave.toolixhub.ui.components.ToolixToolScaffold
 import java.text.DecimalFormat
+import java.text.DecimalFormatSymbols
+import java.util.Locale
 
 data class CurrencyDef(val code: String, val name: String, val symbol: String, val defaultRateToUsd: Double)
 
@@ -63,11 +65,20 @@ fun CurrencyConverterScreen(
     // Initial manual exchange rate (1 From = X To)
     val defaultRatio = fromCurrency.defaultRateToUsd / toCurrency.defaultRateToUsd
     var manualRateInput by remember(fromCurrency, toCurrency) {
-        mutableStateOf(DecimalFormat("#.####").format(defaultRatio))
+        mutableStateOf(DecimalFormat("#.####", DecimalFormatSymbols(Locale.US)).format(defaultRatio))
     }
 
-    val amount = amountInput.toDoubleOrNull() ?: 0.0
-    val rate = manualRateInput.toDoubleOrNull() ?: 1.0
+    fun parseInputDouble(input: String): Double? {
+        val normalized = if (DecimalFormatSymbols.getInstance().decimalSeparator == ',') {
+            input.trim().replace(',', '.')
+        } else {
+            input.trim()
+        }
+        return normalized.toDoubleOrNull()
+    }
+
+    val amount = parseInputDouble(amountInput) ?: 0.0
+    val rate = parseInputDouble(manualRateInput) ?: 1.0
     val convertedAmount = amount * rate
     val df = DecimalFormat("#,##0.00")
 

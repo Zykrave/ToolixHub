@@ -42,6 +42,8 @@ import com.zykrave.toolixhub.ui.theme.ToolixCyan
 import com.zykrave.toolixhub.ui.theme.ToolixEmerald
 import com.zykrave.toolixhub.ui.theme.ToolixRose
 import java.text.DecimalFormat
+import java.text.DecimalFormatSymbols
+import java.util.Locale
 import kotlin.math.*
 
 @Composable
@@ -61,7 +63,7 @@ fun StandardCalculatorScreen(
         return try {
             val sanitized = expr.replace("×", "*").replace("÷", "/").replace("π", "pi")
             val result = simpleEval(sanitized, isDegrees = isDegrees)
-            val format = DecimalFormat("#.########")
+            val format = DecimalFormat("#.########", DecimalFormatSymbols(Locale.US))
             format.format(result)
         } catch (e: Exception) {
             "Error"
@@ -89,10 +91,15 @@ fun StandardCalculatorScreen(
                 expression = if (expression.startsWith("-")) expression.substring(1) else "-$expression"
             }
             label == "%" -> {
-                try {
-                    val num = expression.toDouble()
-                    expression = (num / 100.0).toString()
-                } catch (e: Exception) {
+                val lastChar = expression.lastOrNull()
+                if (lastChar == null || lastChar in listOf('+', '-', '×', '÷', '^', '(', '%')) {
+                    return
+                }
+                val num = expression.toDoubleOrNull()
+                if (num != null) {
+                    val format = DecimalFormat("#.############", DecimalFormatSymbols(Locale.US))
+                    expression = format.format(num / 100.0)
+                } else {
                     expression += "%"
                 }
             }
@@ -115,10 +122,12 @@ fun StandardCalculatorScreen(
                 }
             }
             else -> {
+                val lastChar = expression.lastOrNull()
+                val prefix = if (lastChar == '%' || lastChar == ')') "×" else ""
                 if (expression == "0" && label != ".") {
                     expression = label
                 } else {
-                    expression += label
+                    expression += prefix + label
                 }
             }
         }
@@ -345,6 +354,8 @@ fun StandardCalculatorScreen(
 }
 
 // Recursive descent expression evaluator
+private data class EvalTerm(val value: Double, val isPercent: Boolean)
+
 private fun simpleEval(expr: String, isDegrees: Boolean = true): Double {
     class Parser(private val str: String) {
         private var pos = -1
@@ -373,39 +384,69 @@ private fun simpleEval(expr: String, isDegrees: Boolean = true): Double {
         }
 
         private fun parseExpression(): Double {
-            var x = parseTerm()
+            var x = parseTerm().value
             while (true) {
                 when {
-                    eat('+'.code) -> x += parseTerm()
-                    eat('-'.code) -> x -= parseTerm()
+                    eat('+'.code) -> {
+                        val rhs = parseTerm()
+                        x += if (rhs.isPercent) x * rhs.value else rhs.value
+                    }
+                    eat('-'.code) -> {
+                        val rhs = parseTerm()
+                        x -= if (rhs.isPercent) x * rhs.value else rhs.value
+                    }
                     else -> return x
                 }
             }
         }
 
-        private fun parseTerm(): Double {
-            var x = parseUnary()
+        private fun parseTerm(): EvalTerm {
+            val first = parseUnary()
+            var x = first.value
+            var isPct = first.isPercent
             while (true) {
                 when {
-                    eat('*'.code) -> x *= parseUnary()
-                    eat('/'.code) -> x /= parseUnary()
-                    else -> return x
+                    eat('*'.code) -> {
+                        x *= parseUnary().value
+                        isPct = false
+                    }
+                    eat('/'.code) -> {
+                        x /= parseUnary().value
+                        isPct = false
+                    }
+                    else -> return EvalTerm(x, isPct)
                 }
             }
         }
 
-        private fun parseUnary(): Double {
+        private fun parseUnary(): EvalTerm {
             if (eat('+'.code)) return parseUnary()
-            if (eat('-'.code)) return -parseUnary()
+            if (eat('-'.code)) {
+                val inner = parseUnary()
+                return EvalTerm(-inner.value, inner.isPercent)
+            }
             return parseExponent()
         }
 
-        private fun parseExponent(): Double {
-            var x = parsePrimary()
+        private fun parseExponent(): EvalTerm {
+            val base = parsePostfix()
+            var x = base.value
+            var isPct = base.isPercent
             if (eat('^'.code)) {
-                x = x.pow(parseUnary())
+                x = x.pow(parseUnary().value)
+                isPct = false
             }
-            return x
+            return EvalTerm(x, isPct)
+        }
+
+        private fun parsePostfix(): EvalTerm {
+            var x = parsePrimary()
+            var isPct = false
+            while (eat('%'.code)) {
+                x /= 100.0
+                isPct = true
+            }
+            return EvalTerm(x, isPct)
         }
 
         private fun parsePrimary(): Double {
